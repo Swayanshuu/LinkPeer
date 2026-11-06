@@ -1,10 +1,15 @@
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:igit_connects/core/services/api_client.dart';
+import 'package:igit_connects/core/services/user_service.dart';
 
 class UserNotifier extends AsyncNotifier<Map<String, dynamic>> {
+  final UserService _userService = UserService();
+
   @override
   Future<Map<String, dynamic>> build() async {
     return _loadCacheAndFetch();
@@ -46,17 +51,45 @@ class UserNotifier extends AsyncNotifier<Map<String, dynamic>> {
   }
 
   Future<Map<String, dynamic>> _fetchNetwork(String uid, String cacheKey, SharedPreferences prefs) async {
-    final data = await Supabase.instance.client
+    Map<String, dynamic>? data;
+
+    // 1. Try Spring Boot first
+    try {
+      data = await _userService.getCurrentUser();
+    } on ApiAuthException catch (e) {
+      // 2. Strict Auth Check: Token failure, 401, or 403 must NEVER fall back
+      debugPrint('UserNotifier: Authentication failure (${e.statusCode}): ${e.message}. Fallback blocked.');
+      rethrow;
+    } on ApiNetworkException catch (e) {
+      // 3. Fall back on network failures and timeouts
+      debugPrint('UserNotifier: Network error (${e.message}). Falling back to Supabase.');
+      data = await _fetchFromSupabase(uid);
+    } on ApiException catch (e) {
+      // 4. Fall back ONLY on HTTP 5xx server errors
+      if (e.isServerError) {
+        debugPrint('UserNotifier: Server error ${e.statusCode} from Spring Boot. Falling back to Supabase.');
+        data = await _fetchFromSupabase(uid);
+      } else {
+        // Other 4xx client errors (400, 404, etc.) must NOT fall back
+        debugPrint('UserNotifier: Client error ${e.statusCode} from Spring Boot. Fallback blocked.');
+        rethrow;
+      }
+    }
+
+    // Cache the latest user data
+    await prefs.setString(cacheKey, jsonEncode(data));
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _fetchFromSupabase(String uid) async {
+    final response = await Supabase.instance.client
         .from('users')
         .select(
           'name, photo_url, user_type, id, profile_completed, department, email, role, created_at, last_login, branch, college, stream, graduating_year, designation, phone, github, link2, description, is_verified, subscription_plan, subscription_status, faculty_verified, faculty_verification_image',
         )
         .eq('id', uid)
         .single();
-
-    // Cache the latest user data
-    await prefs.setString(cacheKey, jsonEncode(data));
-    return data;
+    return Map<String, dynamic>.from(response);
   }
 
   // Use this for pull-to-refresh on profile screen
