@@ -3,7 +3,6 @@
 <img src="assets/images/LinkPeerFULL.png" alt="LinkPeer Logo" width="220" />
 
 # LinkPeer
-
 <a href="https://play.google.com/store/apps/details?id=com.swynx.linkpeer">
   <img src="https://img.shields.io/badge/Download%20on-Google%20Play-34A853?style=for-the-badge&logo=google-play&logoColor=white" alt="Download on Google Play">
 </a>
